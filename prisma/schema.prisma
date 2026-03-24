@@ -1,0 +1,648 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// AUTHENTICATION & USER MANAGEMENT
+// ============================================================================
+
+model Role {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  displayName String
+  permissions String   // JSON string of permissions
+  users       User[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  username     String   @unique
+  passwordHash String
+  firstName    String
+  lastName     String
+  roleId       String
+  role         Role     @relation(fields: [roleId], references: [id])
+  isActive     Boolean  @default(true)
+  lastLogin    DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  
+  sessions     Session[]
+  auditLogs    AuditLog[]
+  transactions Transaction[]
+  sales        Sale[]
+  expenses     PettyCash[]
+}
+
+model SchoolSettings {
+  id            String   @id @default(cuid())
+  name          String
+  address       String?
+  phone         String?
+  email         String?
+  logo          String?
+  motto         String?
+  currentTerm   String?
+  academicYear  String?
+  setupComplete Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model AcademicTerm {
+  id        String   @id @default(cuid())
+  name      String
+  startDate DateTime
+  endDate   DateTime
+  isActive  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ============================================================================
+// MODULE 1: STUDENT FINANCIALS
+// ============================================================================
+
+model Class {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  section   String?
+  teacherId String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  students  Student[]
+  feeStructures FeeStructure[]
+  bookLists BookList[]
+}
+
+model Student {
+  id              String   @id @default(cuid())
+  studentId       String?  @unique
+  firstName       String
+  lastName        String
+  middleName      String?
+  gender          String?
+  dateOfBirth     DateTime?
+  classId         String
+  class           Class    @relation(fields: [classId], references: [id])
+  parentName      String?
+  parentPhone     String?
+  parentEmail     String?
+  address         String?
+  enrollmentDate  DateTime @default(now())
+  isActive        Boolean  @default(true)
+  studentType     String   @default("returning") // new_intake, returning
+  transportFees   Float    @default(0) // Bus/Transport fees (renamed from lunchWallet)
+  feeAccount      Float    @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  transactions    Transaction[]
+  saleItems       SaleItem[]
+  bookListPurchases BookListPurchase[]
+}
+
+model PaymentType {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  isRecurring Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  transactions Transaction[]
+  feeStructures FeeStructureType[]
+}
+
+model FeeStructure {
+  id        String   @id @default(cuid())
+  classId   String
+  class     Class    @relation(fields: [classId], references: [id])
+  termId    String?
+  academicYear String?
+  totalAmount Float
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  items FeeStructureType[]
+}
+
+model FeeStructureType {
+  id             String   @id @default(cuid())
+  feeStructureId String
+  feeStructure   FeeStructure @relation(fields: [feeStructureId], references: [id])
+  paymentTypeId  String
+  paymentType    PaymentType @relation(fields: [paymentTypeId], references: [id])
+  amount         Float
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+model Transaction {
+  id              String   @id @default(cuid())
+  studentId       String
+  student         Student  @relation(fields: [studentId], references: [id])
+  paymentTypeId   String
+  paymentType     PaymentType @relation(fields: [paymentTypeId], references: [id])
+  amount          Float
+  paymentMethod   String   // Cash, Bank Transfer, POS, Wallet
+  reference       String   @unique
+  receiptNumber   String   @unique
+  termId          String?
+  academicYear    String?
+  description     String?
+  processedById   String?
+  processedBy     User?    @relation(fields: [processedById], references: [id])
+  status          String   @default("completed") // pending, completed, cancelled, refunded
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  auditLogs       AuditLog[]
+}
+
+// ============================================================================
+// MODULE 2: BOOKSHOP & STOCK SALES
+// ============================================================================
+
+model InventoryCategory {
+  id        String   @id @default(cuid())
+  name      String
+  description String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  items InventoryItem[]
+}
+
+model Supplier {
+  id          String   @id @default(cuid())
+  name        String
+  contactPerson String?
+  phone       String?
+  email       String?
+  address     String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  inventoryItems InventoryItem[]
+  stockMovements StockMovement[]
+  bills          Bill[]
+}
+
+model InventoryItem {
+  id           String   @id @default(cuid())
+  code         String?  @unique
+  name         String
+  description  String?
+  categoryId   String
+  category     InventoryCategory @relation(fields: [categoryId], references: [id])
+  supplierId   String?
+  supplier     Supplier? @relation(fields: [supplierId], references: [id])
+  unitPrice    Float
+  costPrice    Float    @default(0)
+  quantity     Int      @default(0)
+  reorderLevel Int      @default(10)
+  unit         String   @default("piece")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  
+  stockMovements StockMovement[]
+  saleItems     SaleItem[]
+  bookListItems BookListItem[]
+}
+
+model StockMovement {
+  id           String   @id @default(cuid())
+  itemId       String
+  item         InventoryItem @relation(fields: [itemId], references: [id])
+  supplierId   String?
+  supplier     Supplier? @relation(fields: [supplierId], references: [id])
+  type         String   // in, out, adjustment
+  quantity     Int
+  unitCost     Float?
+  reason       String?
+  reference    String?
+  processedById String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model Sale {
+  id           String   @id @default(cuid())
+  receiptNumber String  @unique
+  studentId    String?
+  customerName String?
+  totalAmount  Float
+  discount     Float    @default(0)
+  finalAmount  Float
+  paymentMethod String
+  processedById String?
+  processedBy  User?    @relation(fields: [processedById], references: [id])
+  status       String   @default("completed")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  
+  items        SaleItem[]
+  auditLogs    AuditLog[]
+}
+
+model SaleItem {
+  id           String   @id @default(cuid())
+  saleId       String
+  sale         Sale     @relation(fields: [saleId], references: [id])
+  itemId       String
+  item         InventoryItem @relation(fields: [itemId], references: [id])
+  studentId    String?
+  student      Student? @relation(fields: [studentId], references: [id])
+  quantity     Int
+  unitPrice    Float
+  discount     Float    @default(0)
+  total        Float
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model BookList {
+  id          String   @id @default(cuid())
+  classId     String
+  class       Class    @relation(fields: [classId], references: [id])
+  termId      String?
+  academicYear String?
+  name        String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  items       BookListItem[]
+}
+
+model BookListItem {
+  id          String   @id @default(cuid())
+  bookListId  String
+  bookList    BookList @relation(fields: [bookListId], references: [id])
+  itemId      String
+  item        InventoryItem @relation(fields: [itemId], references: [id])
+  quantity    Int      @default(1)
+  isRequired  Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  purchases   BookListPurchase[]
+}
+
+model BookListPurchase {
+  id            String   @id @default(cuid())
+  bookListItemId String
+  bookListItem  BookListItem @relation(fields: [bookListItemId], references: [id])
+  studentId     String
+  student       Student @relation(fields: [studentId], references: [id])
+  purchasedAt   DateTime @default(now())
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+// ============================================================================
+// MODULE 3: STAFF SALARY ADMINISTRATION
+// ============================================================================
+
+model Department {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  description String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  staff     Staff[]
+}
+
+model SalaryGrade {
+  id            String   @id @default(cuid())
+  name          String   @unique
+  basicSalary   Float
+  housingAllowance Float   @default(0)
+  transportAllowance Float @default(0)
+  mealAllowance Float      @default(0)
+  otherAllowances Float    @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  
+  staff     Staff[]
+}
+
+model DeductionType {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  isPercentage Boolean @default(false)
+  value       Float    // percentage or fixed amount
+  isStatutory Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  deductions Deduction[]
+}
+
+model Staff {
+  id              String   @id @default(cuid())
+  staffId         String?  @unique
+  firstName       String
+  lastName        String
+  middleName      String?
+  email           String?
+  phone           String?
+  address         String?
+  gender          String?
+  dateOfBirth     DateTime?
+  dateOfEmployment DateTime @default(now())
+  departmentId    String?
+  department      Department? @relation(fields: [departmentId], references: [id])
+  salaryGradeId   String?
+  salaryGrade     SalaryGrade? @relation(fields: [salaryGradeId], references: [id])
+  basicSalary     Float    @default(0)
+  housingAllowance Float   @default(0)
+  transportAllowance Float @default(0)
+  mealAllowance   Float    @default(0)
+  otherAllowances Float    @default(0)
+  bankName        String?
+  bankAccountNumber String?
+  taxId           String?
+  pensionId       String?
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  salaryPayments  SalaryPaymentItem[]
+  deductions      Deduction[]
+  salaryAdvances  SalaryAdvance[]
+  assets          Asset[]
+}
+
+model Deduction {
+  id              String   @id @default(cuid())
+  staffId         String
+  staff           Staff    @relation(fields: [staffId], references: [id])
+  deductionTypeId String
+  deductionType   DeductionType @relation(fields: [deductionTypeId], references: [id])
+  amount          Float
+  isRecurring     Boolean  @default(true)
+  startDate       DateTime?
+  endDate         DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model SalaryPayment {
+  id            String   @id @default(cuid())
+  paymentMonth  Int
+  paymentYear   Int
+  termId        String?
+  academicYear  String?
+  totalGross    Float
+  totalDeductions Float
+  totalNet      Float
+  status        String   @default("draft") // draft, processed, paid
+  processedAt   DateTime?
+  paidAt        DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  
+  items         SalaryPaymentItem[]
+  auditLogs     AuditLog[]
+}
+
+model SalaryPaymentItem {
+  id              String   @id @default(cuid())
+  salaryPaymentId String
+  salaryPayment   SalaryPayment @relation(fields: [salaryPaymentId], references: [id])
+  staffId         String
+  staff           Staff    @relation(fields: [staffId], references: [id])
+  basicSalary     Float
+  housingAllowance Float
+  transportAllowance Float
+  mealAllowance   Float
+  otherAllowances Float
+  grossSalary     Float
+  paye            Float    @default(0)
+  pension         Float    @default(0)
+  cooperative     Float    @default(0)
+  unionDues       Float    @default(0)
+  otherDeductions Float    @default(0)
+  totalDeductions Float
+  netSalary       Float
+  advanceDeduction Float   @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model SalaryAdvance {
+  id          String   @id @default(cuid())
+  staffId     String
+  staff       Staff    @relation(fields: [staffId], references: [id])
+  amount      Float
+  requestDate DateTime @default(now())
+  approveDate DateTime?
+  approvedBy  String?
+  status      String   @default("pending") // pending, approved, rejected, repaid
+  repaymentStartDate DateTime?
+  repaymentDate DateTime?
+  repaymentMonths Int  @default(1)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// ============================================================================
+// MODULE 4: EXPENSES & SUPPLIER MANAGEMENT
+// ============================================================================
+
+model ExpenseCategory {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  budget      Float?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  bills       Bill[]
+  pettyCash   PettyCash[]
+}
+
+model Bill {
+  id              String   @id @default(cuid())
+  invoiceNumber   String?
+  supplierId      String?
+  supplier        Supplier? @relation(fields: [supplierId], references: [id])
+  categoryId      String
+  category        ExpenseCategory @relation(fields: [categoryId], references: [id])
+  description     String
+  amount          Float
+  dueDate         DateTime?
+  paidDate        DateTime?
+  status          String   @default("pending") // pending, paid, overdue, cancelled
+  attachmentPath  String?
+  notes           String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  auditLogs       AuditLog[]
+}
+
+model PettyCashFund {
+  id          String   @id @default(cuid())
+  name        String
+  amount      Float    @default(0)
+  keeperId    String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  expenses    PettyCash[]
+}
+
+model PettyCash {
+  id          String   @id @default(cuid())
+  fundId      String
+  fund        PettyCashFund @relation(fields: [fundId], references: [id])
+  categoryId  String
+  category    ExpenseCategory @relation(fields: [categoryId], references: [id])
+  description String
+  amount      Float
+  expenseDate DateTime @default(now())
+  recordedById String?
+  recordedBy  User?    @relation(fields: [recordedById], references: [id])
+  receiptPath String?
+  status      String   @default("pending") // pending, approved, reimbursed
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  auditLogs   AuditLog[]
+}
+
+// ============================================================================
+// MODULE 5: ASSET REGISTER
+// ============================================================================
+
+model AssetCategory {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  depreciationRate Float @default(20) // percentage
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  assets      Asset[]
+}
+
+model Asset {
+  id              String   @id @default(cuid())
+  assetCode       String?  @unique
+  name            String
+  description     String?
+  categoryId      String
+  category        AssetCategory @relation(fields: [categoryId], references: [id])
+  purchaseDate    DateTime @default(now())
+  purchasePrice   Float
+  currentValue    Float
+  location        String?
+  assignedToId    String?
+  assignedTo      Staff?   @relation(fields: [assignedToId], references: [id])
+  condition       String   @default("good") // new, good, fair, poor
+  status          String   @default("active") // active, disposed, written_off
+  usefulLifeYears Int      @default(5)
+  warrantyExpiry  DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  maintenance     AssetMaintenance[]
+  disposal        AssetDisposal?
+}
+
+model AssetMaintenance {
+  id            String   @id @default(cuid())
+  assetId       String
+  asset         Asset    @relation(fields: [assetId], references: [id])
+  type          String   // preventive, corrective, routine
+  description   String
+  cost          Float    @default(0)
+  maintenanceDate DateTime @default(now())
+  nextMaintenanceDate DateTime?
+  performedBy   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model AssetDisposal {
+  id            String   @id @default(cuid())
+  assetId       String   @unique
+  asset         Asset    @relation(fields: [assetId], references: [id])
+  disposalDate  DateTime @default(now())
+  disposalMethod String  // sold, written_off, donated
+  saleAmount    Float    @default(0)
+  reason        String?
+  approvedBy    String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+// ============================================================================
+// MODULE 7: AUDIT TRAIL
+// ============================================================================
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  userId      String?
+  user        User?    @relation(fields: [userId], references: [id])
+  action      String   // create, update, delete
+  entity      String   // table name
+  entityId    String?
+  oldValues   String?  // JSON
+  newValues   String?  // JSON
+  ipAddress   String?
+  userAgent   String?
+  transactionId String?
+  transaction Transaction? @relation(fields: [transactionId], references: [id])
+  saleId      String?
+  sale        Sale?    @relation(fields: [saleId], references: [id])
+  salaryPaymentId String?
+  salaryPayment SalaryPayment? @relation(fields: [salaryPaymentId], references: [id])
+  billId      String?
+  bill        Bill?    @relation(fields: [billId], references: [id])
+  pettyCashId String?
+  pettyCash   PettyCash? @relation(fields: [pettyCashId], references: [id])
+  createdAt   DateTime @default(now())
+  
+  @@index([userId])
+  @@index([entity])
+  @@index([createdAt])
+}
+
+// ============================================================================
+// SYSTEM SETTINGS & CONFIGURATION
+// ============================================================================
+
+model Setting {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  value     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id])
+  token        String   @unique
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
