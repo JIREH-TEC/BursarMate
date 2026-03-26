@@ -55,10 +55,14 @@ export async function validateSession(token: string) {
   });
   
   if (!session) return null;
-  if (session.expiresAt < new Date()) {
-    await db.session.delete({ where: { id: session.id } });
-    return null;
-  }
+  if (session.expiresAt < new Date()) return null;
+  
+  // Renew session expiry on successful validation
+  const newExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  await db.session.update({
+    where: { id: session.id },
+    data: { expiresAt: newExpiresAt },
+  });
   
   return session;
 }
